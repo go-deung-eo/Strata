@@ -1,0 +1,43 @@
+name: NGQ2 Windows check (fork only)
+on:
+  push:
+    branches: [ci/windows-ngq2]
+jobs:
+  windows:
+    name: Windows / ${{ matrix.tree }} / ${{ matrix.only }}
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        tree: [base, ngq2]
+        only: [cmake-cpu, py-tools]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ matrix.tree == 'base' && 'c6f6427d9de9016fd92d13e29740f65625261df7' || github.sha }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Python packages
+        run: python -m pip install -r terminal/requirements.txt -r terminal/requirements-dev.txt -r terminal/requirements-build.txt
+      - name: tools/check
+        run: python tools/check --only "${{ matrix.only }}" --keep --scratch "$env:RUNNER_TEMP\check" --json "$env:RUNNER_TEMP\check\result.json"
+      - name: ple_reader_test selftest
+        if: ${{ always() && matrix.only == 'cmake-cpu' }}
+        shell: pwsh
+        run: |
+          $t = Get-ChildItem -Path "$env:RUNNER_TEMP\check" -Recurse -Filter ple_reader_test.exe | Select-Object -First 1
+          if (-not $t) { "ple_reader_test.exe not built"; exit 1 }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\sft" | Out-Null
+          & $t.FullName --selftest --dir "$env:RUNNER_TEMP\sft"
+      - name: Logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ngq2-windows-${{ matrix.tree }}-${{ matrix.only }}
+          path: |
+            ${{ runner.temp }}\check\*.log
+            ${{ runner.temp }}\check\result.json
+          retention-days: 7
