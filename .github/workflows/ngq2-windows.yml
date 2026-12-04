@@ -3,41 +3,34 @@ on:
   push:
     branches: [ci/windows-ngq2]
 jobs:
-  windows:
-    name: Windows / ${{ matrix.tree }} / ${{ matrix.only }}
+  windows-cuda:
+    name: Windows CUDA / ${{ matrix.tree }} / ple_reader_test
     runs-on: windows-2022
-    timeout-minutes: 120
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
         tree: [base, ngq2]
-        only: [cmake-cpu, py-tools]
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           ref: ${{ matrix.tree == 'base' && 'c6f6427d9de9016fd92d13e29740f65625261df7' || github.sha }}
-      - uses: actions/setup-python@v5
+      - uses: Jimver/cuda-toolkit@v0.2.24
         with:
-          python-version: '3.12'
-      - name: Python packages
-        run: python -m pip install -r terminal/requirements.txt -r terminal/requirements-dev.txt -r terminal/requirements-build.txt
-      - name: tools/check
-        run: python tools/check --only "${{ matrix.only }}" --keep --scratch "$env:RUNNER_TEMP\check" --json "$env:RUNNER_TEMP\check\result.json"
-      - name: ple_reader_test selftest
-        if: ${{ always() && matrix.only == 'cmake-cpu' }}
+          cuda: '12.9.1'
+          method: network
+          sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "curand", "curand_dev", "visual_studio_integration", "nvrtc", "nvrtc_dev", "cusparse", "cusparse_dev", "nvtx"]'
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Configure (cuda-compile preset + tests)
+        shell: pwsh
+        run: cmake -S engine --preset cuda-compile -B build -G Ninja -DSTRATA_BUILD_TESTS=ON -DCMAKE_CUDA_ARCHITECTURES=89-real
+      - name: Build ple_reader_test
+        shell: pwsh
+        run: cmake --build build --target ple_reader_test -j 4
+      - name: Selftest
         shell: pwsh
         run: |
-          $t = Get-ChildItem -Path "$env:RUNNER_TEMP\check" -Recurse -Filter ple_reader_test.exe | Select-Object -First 1
-          if (-not $t) { "ple_reader_test.exe not built"; exit 1 }
           New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\sft" | Out-Null
+          $t = Get-ChildItem build -Recurse -Filter ple_reader_test.exe | Select-Object -First 1
           & $t.FullName --selftest --dir "$env:RUNNER_TEMP\sft"
-      - name: Logs
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: ngq2-windows-${{ matrix.tree }}-${{ matrix.only }}
-          path: |
-            ${{ runner.temp }}\check\*.log
-            ${{ runner.temp }}\check\result.json
-          retention-days: 7
