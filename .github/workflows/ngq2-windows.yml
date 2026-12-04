@@ -18,7 +18,7 @@ jobs:
           ref: ${{ matrix.tree == 'base' && 'c6f6427d9de9016fd92d13e29740f65625261df7' || github.sha }}
       - uses: Jimver/cuda-toolkit@v0.2.24
         with:
-          cuda: '12.9.1'
+          cuda: '12.8.0'
           method: network
           sub-packages: '["nvcc", "cudart", "cublas", "cublas_dev", "curand", "curand_dev", "visual_studio_integration", "nvrtc", "nvrtc_dev", "cusparse", "cusparse_dev", "nvtx"]'
       - uses: ilammy/msvc-dev-cmd@v1
