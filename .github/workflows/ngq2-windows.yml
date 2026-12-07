@@ -1,0 +1,47 @@
+name: NGQ2 Windows engine package (fork only, unofficial)
+on:
+  push:
+    branches: [ci/windows-ngq2]
+jobs:
+  engine:
+    name: Windows CUDA 13.0 engine (sm_86) with NGQ2
+    runs-on: windows-2022
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: Jimver/cuda-toolkit@v0.2.36
+        id: cuda
+        with:
+          cuda: '13.0.2'
+          method: network
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Ninja
+        run: python -m pip install ninja
+      - name: Build with the release script (tools/packaging/build_cuda_windows.py cuda13, ARCHS=86)
+        shell: pwsh
+        env:
+          ARCHS: '86'
+          BUILD_JOBS: '4'
+          STRATA_KEEP_SYMBOLS: '0'
+          OUT: ${{ github.workspace }}\out-engine
+        run: |
+          $env:CUDA_PATH_V13_0 = $env:CUDA_PATH
+          python tools/packaging/build_cuda_windows.py cuda13
+      - name: Selftest of the PLE reader in the same tree
+        shell: pwsh
+        run: |
+          cmake -S engine -B build-test -G Ninja -DCMAKE_BUILD_TYPE=Release -DSTRATA_ENABLE_CUDA=ON -DSTRATA_BUILD_TESTS=ON -DCMAKE_CUDA_ARCHITECTURES=86-real
+          cmake --build build-test --target ple_reader_test -j 4
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\sft" | Out-Null
+          $t = Get-ChildItem build-test -Recurse -Filter ple_reader_test.exe | Select-Object -First 1
+          & $t.FullName --selftest --dir "$env:RUNNER_TEMP\sft"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strata-ngq2-engine-windows-cuda13-sm86
+          path: out-engine
+          retention-days: 30
